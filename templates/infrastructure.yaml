@@ -1,24 +1,19 @@
 AWSTemplateFormatVersion: '2010-09-09'
-
 Description: AWS Infrastructure Automation Project
 
 Parameters:
-
   VpcId:
     Type: AWS::EC2::VPC::Id
-    Description: Select your default VPC
-
+    Description: VPC where the project resources will be deployed
   SubnetId:
     Type: AWS::EC2::Subnet::Id
-    Description: Select a subnet belonging to your VPC
+    Description: Public subnet for the EC2 web server
 
 Resources:
-
-  # EC2 Security Group
   WebServerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP traffic
+      GroupDescription: Allow HTTP traffic to the web server
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -26,7 +21,6 @@ Resources:
           ToPort: 80
           CidrIp: 0.0.0.0/0
 
-  # IAM Role for Systems Manager
   EC2Role:
     Type: AWS::IAM::Role
     Properties:
@@ -46,7 +40,6 @@ Resources:
       Roles:
         - !Ref EC2Role
 
-  # EC2 Instance
   WebServer:
     Type: AWS::EC2::Instance
     Properties:
@@ -68,7 +61,6 @@ Resources:
           systemctl start httpd
           echo "<h1>AWS Infrastructure Automation Project</h1>" > /var/www/html/index.html
 
-  # S3 Bucket
   ProjectStorage:
     Type: AWS::S3::Bucket
     Properties:
@@ -84,32 +76,33 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-Outputs:
-
-  EC2PublicIP:
-    Description: Public IP of the EC2 instance
-    Value: !GetAtt WebServer.PublicIp
-
-  S3BucketName:
-    Description: Created S3 bucket
-    Value: !Ref ProjectStorage
-
-    DatabaseSecurityGroup:
+  DatabaseSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow MySQL from EC2
+      GroupDescription: Allow MySQL traffic only from the project EC2 security group
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 3306
           ToPort: 3306
           SourceSecurityGroupId: !Ref WebServerSecurityGroup
-    ProjectDatabase:
+
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets for the project RDS database
+      SubnetIds:
+        - subnet-07382961108130d98
+        - subnet-0a79f7b61dfa8bf56
+
+  ProjectDatabase:
     Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       DBInstanceIdentifier: aws-automation-db
       Engine: mysql
-      EngineVersion: "8.0"
+      EngineVersion: '8.0'
       DBInstanceClass: db.t3.micro
       AllocatedStorage: 20
       StorageType: gp3
@@ -117,9 +110,22 @@ Outputs:
       ManageMasterUserPassword: true
       DBName: projectdb
       PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
       VPCSecurityGroups:
         - !GetAtt DatabaseSecurityGroup.GroupId
       BackupRetentionPeriod: 0
       DeletionProtection: false
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+
+Outputs:
+  EC2PublicIP:
+    Description: Public IP of the EC2 instance
+    Value: !GetAtt WebServer.PublicIp
+  S3BucketName:
+    Description: Created S3 bucket
+    Value: !Ref ProjectStorage
+  DatabaseEndpoint:
+    Description: RDS MySQL endpoint address
+    Value: !GetAtt ProjectDatabase.Endpoint.Address
+  DatabaseName:
+    Description: RDS database name
+    Value: projectdb
